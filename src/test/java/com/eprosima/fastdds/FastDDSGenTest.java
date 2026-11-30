@@ -23,6 +23,7 @@ public class FastDDSGenTest
 
     private static final String INPUT_PATH = "thirdparty/dds-types-test/IDL";
     private static final String OUTPUT_PATH = "build/test/integration/idls";
+    private static final String KEY_HASH_IDL_INPUT_PATH = "test/key_hash";
 
     private static boolean isUnix()
     {
@@ -242,9 +243,21 @@ public class FastDDSGenTest
         python_tests.addCMakeArguments("-DCMAKE_BUILD_TYPE=Debug");
         python_tests.removeTests("basic_inner_types");
 
+        // Keyed types whose serialized key changes length or alignment padding between values
+        TestManager key_hash_tests = new TestManager(
+                TestLevel.RUN,
+                "share/fastddsgen/java/fastddsgen",
+                KEY_HASH_IDL_INPUT_PATH,
+                OUTPUT_PATH + "/key_hash/cmake",
+                "-example CMake",
+                list_tests,
+                blacklist_tests);
+        key_hash_tests.addCMakeArguments("-DCMAKE_BUILD_TYPE=Debug");
+
         boolean cmakeTestResult = tests.runTests(FailIfErrLevel.COMPILE);
         boolean pythonTestResult = python_tests.runTests(FailIfErrLevel.CONFIGURE);
-        boolean testResult = cmakeTestResult && pythonTestResult;
+        boolean keyHashTestResult = key_hash_tests.runTests(FailIfErrLevel.COMPILE);
+        boolean testResult = cmakeTestResult && pythonTestResult && keyHashTestResult;
         assertEquals(true, testResult);
     }
 }
