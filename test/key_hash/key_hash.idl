@@ -1,0 +1,65 @@
+// Keyed types whose serialized key has alignment padding at positions that depend on the key value, or whose
+// serialized key can be shorter than 16 bytes when its maximum is not. compute_key() must not leak bytes from
+// previously computed keys into the instance handle of these types.
+
+module key_hash
+{
+    // MD5 key hash: a string followed by an aligned member, so the padding moves with the length of the string.
+    @final
+    struct KeyedBoundedStringsFinal
+    {
+        @key string<64> key_string_1;
+        @key unsigned short key_ushort;
+        @key string<32> key_string_2;
+        long long var_longlong;
+    };
+
+    @appendable
+    struct KeyedUnboundedStringAppendable
+    {
+        @key string key_string;
+        @key long key_long;
+        long var_long;
+    };
+
+    @mutable
+    struct KeyedUnboundedStringMutable
+    {
+        @key string key_string;
+        @key double key_double;
+        long var_long;
+    };
+
+    // Raw key hash (maximum serialized key of 13 bytes): the serialized key can be shorter than 16 bytes.
+    @final
+    struct KeyedShortBoundedString
+    {
+        @key string<8> key_string;
+        long var_long;
+    };
+
+    // Raw key hash (maximum serialized key of 16 bytes): both cases above.
+    @final
+    struct KeyedShortBoundedStringAndULong
+    {
+        @key string<5> key_string;
+        @key unsigned long key_ulong;
+    };
+
+    // MD5 key hash through a keyed nested structure.
+    @final
+    struct KeyHashInner
+    {
+        @key string<16> key_string;
+        @key short key_short;
+        long var_long;
+    };
+
+    @final
+    struct KeyedNestedStruct
+    {
+        @key KeyHashInner key_inner;
+        @key long long key_longlong;
+        string var_string;
+    };
+};

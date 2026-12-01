@@ -31,6 +31,7 @@ $fileHeader(ctx=ctx,  file=[ctx.filename, "SerializationTest.cpp"], description=
 #include "$ctx.filename$PubSubTypes.hpp"
 #include "$ctx.filename$Serialization.hpp"
 #include <fastcdr/Cdr.h>
+#include <fastdds/rtps/common/InstanceHandle.hpp>
 #include <fastdds/rtps/common/SerializedPayload.hpp>
 
 $definitions; separator="\n"$
@@ -96,6 +97,43 @@ TEST_P($struct.formatedCppTypename$Test, encoding)
 $if(struct.hasScope)$} // namespace $struct.scope$$endif$
 >>
 
+key_test(ctx, parent, struct) ::= <<
+$if(struct.hasScope)$namespace $struct.scope$ {$endif$
+// The type support reuses its key buffer between calls to compute_key(), so the instance handle of a key must not
+// depend on the keys computed before it.
+TEST($struct.formatedCppTypename$KeyTest, compute_key_does_not_depend_on_previous_keys)
+{
+    using eprosima::fastdds::rtps::InstanceHandle_t;
+
+    g_$ctx.filename$_test_null_opt = false;
+    g_$ctx.filename$_test_empty_ext = false;
+
+    // Non-empty strings and non-zero values.
+    $struct.name$ initialized_sample;
+    initialize$struct.name$(&initialized_sample);
+    // Empty strings, so its serialized key is shorter and its alignment padding is at different positions.
+    $struct.name$ default_sample;
+
+    for (bool force_md5 : {false, true})
+    {
+        InstanceHandle_t expected_handle;
+        {
+            // Its key buffer has not been used before.
+            $struct.name$PubSubType fresh_type_support;
+            ASSERT_TRUE(fresh_type_support.compute_key(&default_sample, expected_handle, force_md5));
+        }
+
+        $struct.name$PubSubType type_support;
+        InstanceHandle_t handle;
+        ASSERT_TRUE(type_support.compute_key(&initialized_sample, handle, force_md5));
+        ASSERT_TRUE(type_support.compute_key(&default_sample, handle, force_md5));
+        EXPECT_EQ(expected_handle, handle) << "force_md5 = " << force_md5;
+    }
+}
+
+$if(struct.hasScope)$} // namespace $struct.scope$$endif$
+>>
+
 struct_type(ctx, parent, struct, member_list) ::= <<
 $member_list$
 $if(!struct.parent.annotatedAsNested)$
@@ -120,6 +158,10 @@ $endif$
 
 $test(ctx=ctx, parent=parent, struct=struct)$
 
+$if(struct.hasKey && !struct.containsExternal && !ctx.generateTypesC)$
+$key_test(ctx=ctx, parent=parent, struct=struct)$
+
+$endif$
 INSTANTIATE_TEST_SUITE_P(
     $ctx.filename$Test,
     $struct.formatedCppTypename$Test,
