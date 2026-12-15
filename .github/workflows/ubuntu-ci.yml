@@ -16,7 +16,7 @@ on:
         description: 'Branch or tag of Fast CDR repository'
         required: false
         type: string
-        default: '2.x'
+        default: '2.2.x'
       fastdds-python-branch:
         description: 'Branch or tag of Fast DDS Python repository'
         required: false
@@ -60,7 +60,7 @@ jobs:
           - 'openjdk-17-jdk'
         fastcdr-branch:
           - '1.1.x'
-          - '2.x'
+          - '2.2.x'
 
     if: ${{ !(github.event_name == 'pull_request') || !contains(github.event.pull_request.labels.*.name, 'conflicts') }}
     uses: ./.github/workflows/reusable-ubuntu-ci.yml

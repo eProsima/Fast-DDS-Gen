@@ -28,7 +28,7 @@ on:
         description: 'Branch or tag of Fast CDR repository'
         required: false
         type: string
-        default: '2.x'
+        default: '2.2.x'
       fastdds-python-branch:
         description: 'Branch or tag of Fast DDS Python repository'
         required: false
@@ -70,7 +70,7 @@ on:
         type: string
         default: 'aliases,unions'
 env:
-    cdr-test-flag: ${{ inputs.fastcdr-branch == '1.1.x' &&  format('-Dcdr_version=v1 -Dblacklist_tests=external,optional,{0}', inputs.blacklist_idls) || (inputs.fastcdr-branch == '2.x' &&  format('-Dcdr_version=v2 -Dblacklist_tests={0}', inputs.blacklist_idls) || '-Dcdr_version=both' )}}
+    cdr-test-flag: ${{ inputs.fastcdr-branch == '1.1.x' &&  format('-Dcdr_version=v1 -Dblacklist_tests=external,optional,{0}', inputs.blacklist_idls) || (startsWith(inputs.fastcdr-branch, '2.') &&  format('-Dcdr_version=v2 -Dblacklist_tests={0}', inputs.blacklist_idls) || '-Dcdr_version=both' )}}
 defaults:
   run:
     shell: bash
