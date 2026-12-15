@@ -109,6 +109,10 @@ bool $if (parent.IsInterface)$$parent.name$_$endif$$struct.name$PubSubType::seri
     {
         return false;
     }
+    catch (const std::exception& /*exception*/)
+    {
+        return false;
+    }
 
     // Get the serialized length
     payload->length = static_cast<uint32_t>(ser.getSerializedDataLength());
@@ -138,6 +142,10 @@ bool $if (parent.IsInterface)$$parent.name$_$endif$$struct.name$PubSubType::dese
         p_type->deserialize(deser);
     }
     catch (eprosima::fastcdr::exception::NotEnoughMemoryException& /*exception*/)
+    {
+        return false;
+    }
+    catch (const std::exception& /*exception*/)
     {
         return false;
     }
