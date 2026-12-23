@@ -37,4 +37,95 @@ public interface TypeCode
     public long maxPlainTypeSerializedSize(
             long current_alignment,
             long align64) throws RuntimeGenerationException;
+
+
+    /*
+     * The structure this type is, directly or through aliases, or null when it is not one. serialize_key() writes
+     * only the key of a member of this structure, as Fast DDS Dynamic Types do.
+     */
+    static StructTypeCode key_struct(
+            com.eprosima.idl.parser.typecode.TypeCode typecode)
+    {
+        typecode = resolve_alias(typecode);
+        return typecode instanceof StructTypeCode ? (StructTypeCode)typecode : null;
+    }
+
+    /*
+     * The union this type is, directly or through aliases, when its discriminator is a key member, or null otherwise.
+     * The KeyHolder type of such a union only has the discriminator, so serialize_key() writes only the discriminator
+     * of a member of this union (DDS-XTypes 1.3, 7.2.2.4.7). The KeyHolder type of any other union is the union itself.
+     */
+    static com.eprosima.idl.parser.typecode.UnionTypeCode key_discriminator_union(
+            com.eprosima.idl.parser.typecode.TypeCode typecode)
+    {
+        typecode = resolve_alias(typecode);
+        if (typecode instanceof com.eprosima.idl.parser.typecode.UnionTypeCode)
+        {
+            com.eprosima.idl.parser.typecode.UnionTypeCode union_type =
+                    (com.eprosima.idl.parser.typecode.UnionTypeCode)typecode;
+            if (null != union_type.getDiscriminator() && union_type.getDiscriminator().isAnnotationKey())
+            {
+                return union_type;
+            }
+        }
+        return null;
+    }
+
+    /*
+     * Maximum size of what serialize_key() writes for a member of this type, aligned from @p current_alignment.
+     */
+    static long max_key_member_serialized_size(
+            com.eprosima.idl.parser.typecode.TypeCode typecode,
+            long current_alignment)
+    {
+        StructTypeCode struct_type = key_struct(typecode);
+        if (null != struct_type)
+        {
+            return struct_type.maxKeySerializedSize(current_alignment);
+        }
+
+        com.eprosima.idl.parser.typecode.UnionTypeCode union_type = key_discriminator_union(typecode);
+        if (null != union_type)
+        {
+            return ((TypeCode)union_type.getDiscriminator().getTypecode()).maxSerializedSize(current_alignment);
+        }
+
+        return ((TypeCode)typecode).maxSerializedSize(current_alignment);
+    }
+
+    /*
+     * Whether the type is a map, directly or through aliases. The KeyHolder type of a structure without key members
+     * leaves out its map members, as Fast DDS Dynamic Types do.
+     */
+    static boolean is_map(
+            com.eprosima.idl.parser.typecode.TypeCode typecode)
+    {
+        return resolve_alias(typecode) instanceof com.eprosima.idl.parser.typecode.MapTypeCode;
+    }
+
+    static com.eprosima.idl.parser.typecode.TypeCode resolve_alias(
+            com.eprosima.idl.parser.typecode.TypeCode typecode)
+    {
+        while (typecode instanceof com.eprosima.idl.parser.typecode.AliasTypeCode)
+        {
+            typecode = ((com.eprosima.idl.parser.typecode.AliasTypeCode)typecode).getTypedefContentTypeCode();
+        }
+        return typecode;
+    }
+
+    default StructTypeCode getKeyStruct()
+    {
+        return key_struct((com.eprosima.idl.parser.typecode.TypeCode)this);
+    }
+
+    default boolean isIsKeyStructType()
+    {
+        return getKeyStruct() != null;
+    }
+
+    default boolean isIsKeyDiscriminatorUnionType()
+    {
+        return key_discriminator_union((com.eprosima.idl.parser.typecode.TypeCode)this) != null;
+    }
+
 }

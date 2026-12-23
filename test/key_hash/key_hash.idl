@@ -62,4 +62,264 @@ module key_hash
         @key long long key_longlong;
         string var_string;
     };
+
+    // A key member whose type has no key members contributes all its members, and each of them whose type has key
+    // members only its key (DDS-XTypes 1.3, 7.6.8). The key of these types is { i.i_a.a, i.c }: 8 bytes, so the key
+    // hash is the raw serialized key, whatever the non-key members and the extensibility of the nested types.
+    @nested
+    struct KeyHashNestedInnerInner
+    {
+        @key long a;
+        long b;
+    };
+
+    @nested
+    struct KeyHashNestedInner
+    {
+        KeyHashNestedInnerInner i_a;
+        long c;
+    };
+
+    struct KeyedNestedNoKeyStruct
+    {
+        @key KeyHashNestedInner i;
+        long d;
+    };
+
+    @final @nested
+    struct KeyHashNestedInnerInnerFinal
+    {
+        @key long a;
+        long b;
+    };
+
+    @final @nested
+    struct KeyHashNestedInnerFinal
+    {
+        KeyHashNestedInnerInnerFinal i_a;
+        long c;
+    };
+
+    @final
+    struct KeyedNestedNoKeyStructFinal
+    {
+        @key KeyHashNestedInnerFinal i;
+        long d;
+    };
+
+    @final @nested
+    struct KeyHashNestedInnerInnerArray
+    {
+        @key long a;
+        long b[4];
+    };
+
+    @final @nested
+    struct KeyHashNestedInnerArray
+    {
+        KeyHashNestedInnerInnerArray i_a;
+        long c;
+    };
+
+    @final
+    struct KeyedNestedNoKeyStructArray
+    {
+        @key KeyHashNestedInnerArray i;
+        long d;
+    };
+
+    // A key member whose type is an alias of a structure, at any depth, contributes only the key of the structure,
+    // as if it had the structure type: these types have the same key as KeyedNestedStruct and
+    // KeyedNestedNoKeyStructFinal.
+    typedef KeyHashInner KeyHashInnerAlias;
+    typedef KeyHashInnerAlias KeyHashInnerAliasAlias;
+
+    @final
+    struct KeyedNestedAliasStruct
+    {
+        @key KeyHashInnerAlias key_inner;
+        @key long long key_longlong;
+        string var_string;
+    };
+
+    @final
+    struct KeyedNestedAliasAliasStruct
+    {
+        @key KeyHashInnerAliasAlias key_inner;
+        @key long long key_longlong;
+        string var_string;
+    };
+
+    typedef KeyHashNestedInnerFinal KeyHashNestedInnerFinalAlias;
+
+    @final
+    struct KeyedNestedNoKeyAliasStruct
+    {
+        @key KeyHashNestedInnerFinalAlias i;
+        long d;
+    };
+
+    // A derived structure has no key members (DDS-XTypes 1.3, 7.2.2.4.5). If its base type has key members, its key
+    // is the key of the base type: KeyedNestedKeyedDerivedStruct has the same key as KeyedNestedStruct. Otherwise
+    // the key has all the members in MemberId order, here those of the base type first: { i.a, i.b }, 8 bytes.
+    @final @nested
+    struct KeyHashKeyedDerived : KeyHashInner
+    {
+        long derived_long;
+    };
+
+    @final
+    struct KeyedNestedKeyedDerivedStruct
+    {
+        @key KeyHashKeyedDerived key_inner;
+        @key long long key_longlong;
+        string var_string;
+    };
+
+    @final @nested
+    struct KeyHashNoKeyBase
+    {
+        long a;
+    };
+
+    @final @nested
+    struct KeyHashNoKeyDerived : KeyHashNoKeyBase
+    {
+        long b;
+    };
+
+    @final
+    struct KeyedNestedNoKeyDerivedStruct
+    {
+        @key KeyHashNoKeyDerived i;
+        long d;
+    };
+
+    // Maps cannot be part of a key (DDS-XTypes 1.3, 7.2.2.4.4.4.8), so a structure without key members contributes
+    // all its members except maps, as in Fast DDS Dynamic Types: the key is { i.a }, 4 bytes, and it has no
+    // unbounded collection.
+    typedef map<long, long> KeyHashMapAlias;
+
+    @final @nested
+    struct KeyHashNestedWithMaps
+    {
+        long a;
+        map<long, long, 2> bounded_map;
+        KeyHashMapAlias unbounded_map;
+    };
+
+    @final
+    struct KeyedNestedNoKeyMapStruct
+    {
+        @key KeyHashNestedWithMaps i;
+        long d;
+    };
+
+    // A @non_serialized member is not serialized, so it is not part of the key either: the key is { i.a }, 4 bytes.
+    @final @nested
+    struct KeyHashNestedNonSerialized
+    {
+        long a;
+        @non_serialized long long not_serialized;
+    };
+
+    @final
+    struct KeyedNestedNoKeyNonSerializedStruct
+    {
+        @key KeyHashNestedNonSerialized i;
+        long d;
+    };
+
+    // The members of the KeyHolder type are sorted by MemberId (DDS-XTypes 1.3, 7.6.8), inherited ones included, so
+    // the derived member goes first: the key is { i.b, i.a }, 12 bytes (16 with the base member first).
+    @final @nested
+    struct KeyHashIdOrderBase
+    {
+        @id(10) long a;
+    };
+
+    @final @nested
+    struct KeyHashIdOrderDerived : KeyHashIdOrderBase
+    {
+        @id(1) long long b;
+    };
+
+    @final
+    struct KeyedNestedIdOrderStruct
+    {
+        @key KeyHashIdOrderDerived i;
+        long d;
+    };
+
+    // A derived structure through a typedef of its base type: the key is { i.a, i.b }, 8 bytes. The parser rejects
+    // a @final derived structure through a typedef, so both are appendable.
+    @nested
+    struct KeyHashNoKeyAppendableBase
+    {
+        long a;
+    };
+
+    typedef KeyHashNoKeyAppendableBase KeyHashNoKeyBaseAlias;
+
+    @nested
+    struct KeyHashNoKeyAliasDerived : KeyHashNoKeyBaseAlias
+    {
+        long b;
+    };
+
+    @final
+    struct KeyedNestedNoKeyAliasDerivedStruct
+    {
+        @key KeyHashNoKeyAliasDerived i;
+        long d;
+    };
+
+    // An unbounded string counts as 255 characters in the maximum key size, also in a nested structure: the key is
+    // { i.s, i.a }, 4 + 256 + 4 = 264 bytes. The generated test makes the string longer than that.
+    @final @nested
+    struct KeyHashNestedString
+    {
+        string s;
+        long a;
+    };
+
+    @final
+    struct KeyedNestedStringStruct
+    {
+        @key KeyHashNestedString i;
+        long d;
+    };
+
+    // A null @external member cannot be serialized, so compute_key() fails for a default constructed value. The key
+    // is { i.e.a, i.a }, 8 bytes.
+    @final @nested
+    struct KeyHashNestedExternal
+    {
+        @external KeyHashNestedInnerInnerFinal e;
+        long a;
+    };
+
+    @final
+    struct KeyedNestedExternalStruct
+    {
+        @key KeyHashNestedExternal i;
+        long d;
+    };
+
+    // Unbounded sequences count as empty in the maximum key size, so these keys can be longer than it and always use
+    // the MD5 key hash.
+    @final
+    struct KeyedUnboundedSequence
+    {
+        @key sequence<long> key_sequence;
+        long var_long;
+    };
+
+    @appendable
+    struct KeyedUnboundedStringSequence
+    {
+        @key sequence<string> key_sequence;
+        @key short key_short;
+        long var_long;
+    };
 };

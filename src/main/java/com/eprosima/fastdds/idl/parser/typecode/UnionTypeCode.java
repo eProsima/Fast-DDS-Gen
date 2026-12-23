@@ -49,6 +49,13 @@ public class UnionTypeCode extends com.eprosima.idl.parser.typecode.UnionTypeCod
             detect_recursive_ = true;
             current_alignment = MemberedTypeCode.xcdr_extra_header_serialized_size(current_alignment, union_ext_kind);
 
+            if (com.eprosima.idl.parser.typecode.TypeCode.ExtensibilityKind.MUTABLE.get_value() ==
+                    union_ext_kind.get_value())
+            {
+                // The discriminator is member 0, of at most 8 bytes: in a @mutable union it has a 4-byte member
+                // header (XCDR2 EMHEADER, XCDR1 short parameter header).
+                current_alignment += 4 + TypeCode.cdr_alignment(current_alignment, 4);
+            }
             current_alignment += ((TypeCode)getDiscriminator().getTypecode()).maxSerializedSize(current_alignment);
 
             for (Member member : getMembers())

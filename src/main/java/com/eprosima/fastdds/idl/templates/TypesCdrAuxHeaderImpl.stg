@@ -165,60 +165,59 @@ void serialize_key(
         eprosima::fastcdr::Cdr& scdr,
         const $struct.scopedname$& data)
 {
-    $if(!struct.inheritance)$
     $if(!struct.namespace.empty)$
     using namespace $struct.namespace$;
     $endif$
-    $struct.membersById : { member |
-        $if(member.typecode.isStructType)$
+    $struct.keyHolderMembers : { member |
+        $if(member.typecode.isKeyStructType)$
         extern void serialize_key(
                 Cdr& scdr,
-                const $member.typecode.scopedname$& data);
+                const $member.typecode.keyStruct.scopedname$& data);
         $endif$
     }; separator="\n"$
 
     static_cast<void>(scdr);
     static_cast<void>(data);
-    $if(struct.hasKey)$
-        $struct.membersById : { member |
-            $if(member.annotationKey)$
-            $if(member.typecode.isStructType)$
-                serialize_key(scdr, data.$member.name$());
-            $else$
-                scdr << data.$member.name$();
-            $endif$
-            $endif$
-        }; separator="\n"$
-    $else$
-        $struct.membersById : { member |
-            $if(member.annotationOptional)$
-                if (data.$member.name$().has_value())
-                {
-            $if(member.typecode.isStructType)$
-                    serialize_key(scdr, $if(member.annotationExternal)$*$endif$data.$member.name$().value());
-            $else$
-                    scdr << data.$member.name$().value();
-            $endif$
-                \}
-            $else$
-            $if(member.typecode.isStructType)$
-                serialize_key(scdr, $if(member.annotationExternal)$*$endif$data.$member.name$());
-            $else$
-                scdr << data.$member.name$();
-            $endif$
-            $endif$
-        }; separator="\n"$
-    $endif$
-    $else$
-    extern void serialize_key(
-            Cdr& scdr,
-            const $struct.inheritance.scopedname$& data);
-    serialize_key(scdr, static_cast<const $struct.inheritance.scopedname$&>(data));
-    $endif$
+    $! The members of the KeyHolder type (DDS-XTypes 1.3, 7.6.8), inherited ones included, in MemberId order. !$
+    $struct.keyHolderMembers : key_holder_member(); separator="\n"$
 }
 
 $endif$
 
+>>
+
+key_holder_member(member) ::= <<
+$if(member.annotationOptional)$
+if (data.$member.name$().has_value())
+{
+    $serialize_key_member(member=member, value={data.$member.name$().value()})$
+}
+$else$
+$serialize_key_member(member=member, value={data.$member.name$()})$
+$endif$
+>>
+
+/*
+ * Writes the KeyHolder value of a member: only the key of a structure, only the discriminator of a union whose
+ * discriminator is a key member, and the whole value otherwise. Fast CDR throws when it serializes a null external,
+ * so the same is done before dereferencing one.
+ */
+serialize_key_member(member, value) ::= <<
+$if(member.typecode.isKeyStructType || member.typecode.isKeyDiscriminatorUnionType)$
+$if(member.annotationExternal)$
+if (!$value$)
+{
+    throw eprosima::fastcdr::exception::BadParamException("External member is null");
+}
+$endif$
+$if(member.typecode.isKeyStructType)$
+serialize_key(scdr, $if(member.annotationExternal)$*$endif$$value$);
+$else$
+scdr << ($if(member.annotationExternal)$*$endif$$value$)._d();
+$endif$
+$else$
+scdr << $value$;
+$endif$
 >>
 
 bitset_type(ctx, parent, bitset) ::= <<

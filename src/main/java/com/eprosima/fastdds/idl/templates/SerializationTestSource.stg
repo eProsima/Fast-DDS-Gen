@@ -28,11 +28,21 @@ $fileHeader(ctx=ctx,  file=[ctx.filename, "SerializationTest.cpp"], description=
 
 #include <gtest/gtest.h>
 
+#include "$ctx.filename$CdrAux.hpp"
 #include "$ctx.filename$PubSubTypes.hpp"
 #include "$ctx.filename$Serialization.hpp"
 #include <fastcdr/Cdr.h>
 #include <fastdds/rtps/common/InstanceHandle.hpp>
+#include <fastdds/utils/md5.hpp>
 #include <fastdds/rtps/common/SerializedPayload.hpp>
+$if(ctx.generateTypeObjectSupport)$
+#include <fastdds/dds/domain/DomainParticipantFactory.hpp>
+#include <fastdds/dds/xtypes/dynamic_types/DynamicPubSubType.hpp>
+#include <fastdds/dds/xtypes/dynamic_types/DynamicTypeBuilder.hpp>
+#include <fastdds/dds/xtypes/dynamic_types/DynamicTypeBuilderFactory.hpp>
+#include <fastdds/dds/xtypes/type_representation/ITypeObjectRegistry.hpp>
+#include "$ctx.filename$TypeObjectSupport.hpp"
+$endif$
 
 $definitions; separator="\n"$
 
@@ -98,7 +108,22 @@ $if(struct.hasScope)$} // namespace $struct.scope$$endif$
 >>
 
 key_test(ctx, parent, struct) ::= <<
-$if(struct.hasScope)$namespace $struct.scope$ {$endif$
+$struct.namespaces : open_namespace(); separator=" "$
+$if(struct.keyHasExternal)$
+// The key of a default constructed value has a null @external member, which cannot be serialized.
+TEST($struct.formatedCppTypename$KeyTest, compute_key_fails_with_a_null_external)
+{
+    using eprosima::fastdds::rtps::InstanceHandle_t;
+
+    $struct.name$ sample;
+    $struct.name$PubSubType type_support;
+    for (bool force_md5 : {false, true})
+    {
+        InstanceHandle_t handle;
+        EXPECT_FALSE(type_support.compute_key(&sample, handle, force_md5)) << "force_md5 = " << force_md5;
+    }
+}
+$else$
 // The type support reuses its key buffer between calls to compute_key(), so the instance handle of a key must not
 // depend on the keys computed before it.
 TEST($struct.formatedCppTypename$KeyTest, compute_key_does_not_depend_on_previous_keys)
@@ -131,8 +156,145 @@ TEST($struct.formatedCppTypename$KeyTest, compute_key_does_not_depend_on_previou
     }
 }
 
-$if(struct.hasScope)$} // namespace $struct.scope$$endif$
+// The instance handle is computed from the whole serialized key, also when the key is longer than
+// $struct.cScopedname$_max_key_cdr_typesize, which counts an unbounded string as 255 characters and an unbounded
+// sequence or map as empty (or with the elements set by -default-container-prealloc-size). Unbounded strings and
+// sequences in the key, also in nested structures, are made longer than that.
+TEST($struct.formatedCppTypename$KeyTest, compute_key_hashes_the_whole_key)
+{
+    using eprosima::fastdds::rtps::InstanceHandle_t;
+
+    g_$ctx.filename$_test_null_opt = false;
+    g_$ctx.filename$_test_empty_ext = false;
+
+    $struct.name$ sample;
+    initialize$struct.name$(&sample);
+    $long_key_members(members=struct.keyHolderMembers, value="sample")$
+
+    // Serialize the key into a buffer large enough for it: the key is part of the sample.
+    $struct.name$PubSubType type_support;
+    std::vector<char> buffer(2 * type_support.calculate_serialized_size(&sample,
+            eprosima::fastdds::dds::DataRepresentationId_t::XCDR2_DATA_REPRESENTATION) + 64, 0);
+    eprosima::fastcdr::FastBuffer fastbuffer(buffer.data(), buffer.size());
+    eprosima::fastcdr::Cdr ser(fastbuffer, eprosima::fastcdr::Cdr::BIG_ENDIANNESS,
+            eprosima::fastcdr::CdrVersion::XCDRv2);
+    ser.set_encoding_flag(eprosima::fastcdr::EncodingAlgorithmFlag::PLAIN_CDR2);
+    eprosima::fastcdr::serialize_key(ser, sample);
+
+    InstanceHandle_t md5_handle;
+    eprosima::fastdds::MD5 md5;
+    md5.init();
+    md5.update(reinterpret_cast<unsigned char*>(buffer.data()),
+            static_cast<unsigned int>(ser.get_serialized_data_length()));
+    md5.finalize();
+    InstanceHandle_t raw_handle;
+    for (std::uint8_t i = 0; i < 16; ++i)
+    {
+        md5_handle.value[i] = md5.digest[i];
+        raw_handle.value[i] = static_cast<std::uint8_t>(buffer[i]);
+    }
+
+    // A key with an unbounded sequence or map has no maximum size.
+    const bool key_uses_md5 {$if(struct.keyUnbounded)$true$else$false$endif$ ||
+                             ::$struct.cScopedname$_max_key_cdr_typesize > 16};
+    // The key is also computed from a serialized sample.
+    eprosima::fastdds::rtps::SerializedPayload_t payload(type_support.calculate_serialized_size(&sample,
+            eprosima::fastdds::dds::DataRepresentationId_t::XCDR2_DATA_REPRESENTATION));
+    ASSERT_TRUE(type_support.serialize(&sample, payload,
+            eprosima::fastdds::dds::DataRepresentationId_t::XCDR2_DATA_REPRESENTATION));
+    for (bool force_md5 : {false, true})
+    {
+        InstanceHandle_t handle;
+        ASSERT_TRUE(type_support.compute_key(&sample, handle, force_md5)) << "force_md5 = " << force_md5;
+        EXPECT_EQ(force_md5 || key_uses_md5 ? md5_handle : raw_handle, handle) << "force_md5 = " << force_md5;
+        InstanceHandle_t payload_handle;
+        ASSERT_TRUE(type_support.compute_key(payload, payload_handle, force_md5)) << "force_md5 = " << force_md5;
+        EXPECT_EQ(handle, payload_handle) << "force_md5 = " << force_md5;
+    }
+}
+$if(ctx.generateTypeObjectSupport && !struct.hasNonSerializedContent)$
+
+// Fast DDS Dynamic Types compute the same instance handle from the same serialized sample, as both follow the KeyHolder
+// type of DDS-XTypes 1.3, 7.6.8. Types with @non_serialized members are not checked: Dynamic Types read their
+// serialized values differently.
+TEST($struct.formatedCppTypename$KeyTest, compute_key_matches_dynamic_types)
+{
+    using namespace eprosima::fastdds::dds;
+    using eprosima::fastdds::rtps::InstanceHandle_t;
+    using eprosima::fastdds::rtps::SerializedPayload_t;
+
+    g_$ctx.filename$_test_null_opt = false;
+    g_$ctx.filename$_test_empty_ext = false;
+
+    xtypes::TypeIdentifierPair type_ids;
+    register_$struct.name$_type_identifier(type_ids);
+    xtypes::TypeObjectPair type_objects;
+    ASSERT_EQ(RETCODE_OK, DomainParticipantFactory::get_instance()->type_object_registry().get_type_objects(
+                "$struct.scopedname$", type_objects));
+    DynamicTypeBuilder::_ref_type builder {DynamicTypeBuilderFactory::get_instance()->create_type_w_type_object(
+                                               type_objects.complete_type_object)};
+    ASSERT_TRUE(builder);
+    DynamicType::_ref_type dynamic_type {builder->build()};
+    ASSERT_TRUE(dynamic_type);
+    DynamicPubSubType dynamic_type_support(dynamic_type);
+    $struct.name$PubSubType type_support;
+
+    // Empty strings and zero values, non-empty strings and non-zero values, and a key longer than its maximum size.
+    $struct.name$ default_sample;
+    $struct.name$ initialized_sample;
+    initialize$struct.name$(&initialized_sample);
+    $struct.name$ long_key_sample;
+    initialize$struct.name$(&long_key_sample);
+    $long_key_members(members=struct.keyHolderMembers, value="long_key_sample")$
+
+    for (const $struct.name$* sample : {&default_sample, &initialized_sample, &long_key_sample})
+    {
+        SerializedPayload_t payload(type_support.calculate_serialized_size(sample,
+                DataRepresentationId_t::XCDR2_DATA_REPRESENTATION));
+        ASSERT_TRUE(type_support.serialize(sample, payload, DataRepresentationId_t::XCDR2_DATA_REPRESENTATION));
+        for (bool force_md5 : {false, true})
+        {
+            InstanceHandle_t handle;
+            ASSERT_TRUE(type_support.compute_key(payload, handle, force_md5)) << "force_md5 = " << force_md5;
+            InstanceHandle_t dynamic_handle;
+            ASSERT_TRUE(dynamic_type_support.compute_key(payload, dynamic_handle, force_md5)) <<
+                "force_md5 = " << force_md5;
+            EXPECT_EQ(handle, dynamic_handle) << "force_md5 = " << force_md5;
+        }
+    }
+}
+$endif$
+$endif$
+
+$reverse(struct.namespaces) : close_namespace(); separator="\n"$
 >>
+
+/*
+ * Makes the unbounded strings and sequences written by serialize_key() longer than counted in the maximum key size,
+ * through the key of nested structures. Optional and external members are left as they are.
+ */
+long_key_members(members, value) ::= <<
+$members : { member |
+$if(member.annotationOptional || member.annotationExternal)$
+$elseif(member.typecode.isKeyStructType)$
+$long_key_members(members=member.typecode.keyStruct.keyHolderMembers, value=member_value(parent=value, member=member))$
+$elseif(member.typecode.isStringType && !member.typecode.isBounded)$
+$value$.$member.name$(std::string(300, 'A'));
+$elseif(member.typecode.isSequenceType)$
+$if(member.typecode.unbound)$
+// More elements than counted by -default-container-prealloc-size.
+$value$.$member.name$().resize(4000);
+$endif$
+$endif$
+}; separator=""$
+>>
+
+member_value(parent, member) ::= <<$parent$.$member.name$()>>
+
+// Nested namespaces are opened one by one, because `namespace a::b` requires C++17.
+open_namespace(ns) ::= <<namespace $ns$ {>>
+
+close_namespace(ns) ::= <<} // namespace $ns$>>
 
 struct_type(ctx, parent, struct, member_list) ::= <<
 $member_list$
