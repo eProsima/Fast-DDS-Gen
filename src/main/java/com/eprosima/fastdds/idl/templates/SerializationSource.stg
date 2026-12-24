@@ -138,9 +138,12 @@ int $if(struct.hasScope)$$struct.scope$::$endif$compare$struct.name$(
     static_cast<void>(topic_a);
     static_cast<void>(topic_b);
     $endif$
+    $! @non_serialized members are not serialized, so they keep their default value after deserialization. !$
     $struct.allMembers:{ member |
+        $if(!member.annotationNonSerialized)$
         $member_comparision(ctx=ctx, typecode=member.typecode, name=member.name, originName=member.name,
                 optional=member.annotationOptional, external=member.annotationExternal)$
+        $endif$
     }; separator="\n"$
     return 1;
 }
@@ -961,6 +964,12 @@ $if(rest(dimensions))$
 for(size_t $loopvar$ = 0; $loopvar$ < topic_a->$name$$p$size(); ++$loopvar$)
 {
     $array_comparision(ctx=ctx, typecode=typecode, name=indexName(name=name, loopvar=loopvar, p=p), originName=originName, dimensions=rest(dimensions), p=".", loopvar=ctx.nextLoopVarName)$
+}
+$elseif(typecode.contentTypeCode.isType_13)$
+// A long double can have padding bytes with indeterminate values, so it can't be compared with memcmp.
+for(std::size_t $loopvar$ = 0; $loopvar$ < topic_a->$name$$p$size(); ++$loopvar$)
+{
+    if (topic_a->$name$$p$at($loopvar$) != topic_b->$name$$p$at($loopvar$)) return 0;
 }
 $elseif(typecode.contentTypeCode.primitive)$
 if (memcmp(&topic_a->$name$$p$at(0), &topic_b->$name$$p$at(0), topic_a->$name$$p$size() * sizeof($typecode.contentTypeCode.cppTypename$)) != 0) return 0;
