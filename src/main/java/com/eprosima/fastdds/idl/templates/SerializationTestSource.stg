@@ -108,7 +108,7 @@ $if(struct.hasScope)$} // namespace $struct.scope$$endif$
 >>
 
 key_test(ctx, parent, struct) ::= <<
-$struct.namespaces : open_namespace(); separator=" "$
+$if(struct.hasScope)$namespace $struct.scope$ {$endif$
 $if(struct.keyHasExternal)$
 // The key of a default constructed value has a null @external member, which cannot be serialized.
 TEST($struct.formatedCppTypename$KeyTest, compute_key_fails_with_a_null_external)
@@ -266,7 +266,7 @@ TEST($struct.formatedCppTypename$KeyTest, compute_key_matches_dynamic_types)
 $endif$
 $endif$
 
-$reverse(struct.namespaces) : close_namespace(); separator="\n"$
+$if(struct.hasScope)$} // namespace $struct.scope$$endif$
 >>
 
 /*
@@ -290,11 +290,6 @@ $endif$
 >>
 
 member_value(parent, member) ::= <<$parent$.$member.name$()>>
-
-// Nested namespaces are opened one by one, because `namespace a::b` requires C++17.
-open_namespace(ns) ::= <<namespace $ns$ {>>
-
-close_namespace(ns) ::= <<} // namespace $ns$>>
 
 struct_type(ctx, parent, struct, member_list) ::= <<
 $member_list$

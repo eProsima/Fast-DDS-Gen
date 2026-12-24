@@ -38,7 +38,6 @@ public interface TypeCode
             long current_alignment,
             long align64) throws RuntimeGenerationException;
 
-
     /*
      * The structure this type is, directly or through aliases, or null when it is not one. serialize_key() writes
      * only the key of a member of this structure, as Fast DDS Dynamic Types do.
