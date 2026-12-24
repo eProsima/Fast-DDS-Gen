@@ -331,6 +331,53 @@ INSTANTIATE_TEST_SUITE_P(
 $endif$
 >>
 
+union_type(ctx, parent, union, switch_type) ::= <<
+$switch_type$
+$if(union.needDefaultCase && union.members && !union.declaredInsideInterface && !ctx.generateTypesC)$
+$union_test(ctx=ctx, parent=parent, union=union)$
+
+$endif$
+>>
+
+union_test(ctx, parent, union) ::= <<
+// _default() is called when deserializing a discriminator that does not select any member. It has to destroy the
+// selected member only once.
+TEST($union.formatedCppTypename$UnionTest, selecting_no_member_destroys_the_selected_one_once)
+{
+    g_$ctx.filename$_test_null_opt = false;
+    g_$ctx.filename$_test_empty_ext = false;
+
+    $union.cppTypename$ no_member;
+    no_member._default();
+
+    // The destructor should not destroy the member again.
+    {
+        $union.cppTypename$ data;
+        $if(union.hasScope)$$union.scope$::$endif$initialize$union.name$(&data);
+        data._default();
+        EXPECT_EQ(no_member, data);
+    }
+
+    // Neither should selecting no member again.
+    {
+        $union.cppTypename$ data;
+        $if(union.hasScope)$$union.scope$::$endif$initialize$union.name$(&data);
+        data._default();
+        data._default();
+        EXPECT_EQ(no_member, data);
+    }
+
+    // Neither should selecting a member.
+    {
+        $union.cppTypename$ data;
+        $if(union.hasScope)$$union.scope$::$endif$initialize$union.name$(&data);
+        data._default();
+        $if(union.hasScope)$$union.scope$::$endif$initialize$union.name$(&data);
+        EXPECT_NE(no_member, data);
+    }
+}
+>>
+
 /// Auxiliary templates
 
 tuple_maybe_with_opt(struct, cdr_version, last_element) ::= <%
