@@ -20,13 +20,17 @@ $fileHeader(ctx=ctx,  file=[ctx.filename, "SerializationTest.cpp"], description=
 #include "$ctx.filename$PubSubTypes.h"
 #include "$ctx.filename$Serialization.h"
 #include <fastcdr/Cdr.h>
+#include <fastrtps/rtps/common/InstanceHandle.h>
 #include <fastrtps/rtps/common/SerializedPayload.h>
+#include <fastrtps/utils/md5.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <inttypes.h>
 #include <string.h>
+#include <string>
+#include <vector>
 
 int test$ctx.lastStructure.name$()
 {
@@ -90,12 +94,103 @@ int test$ctx.lastStructure.name$()
     return payload.length == payloadSize;
 }
 
+$if(ctx.lastStructure.typeCode.hasKey)$
+$if(!ctx.generateTypesC)$
+$key_test(ctx=ctx, struct=ctx.lastStructure.typeCode)$
+
+$endif$
+$endif$
 int main(void)
 {
     srand((unsigned) time(NULL));
-    return test$ctx.lastStructure.name$() ? 0 : 1;
+    if (!test$ctx.lastStructure.name$())
+    {
+        return 1;
+    }
+    $if(ctx.lastStructure.typeCode.hasKey)$
+    $if(!ctx.generateTypesC)$
+    if (!test_key$ctx.lastStructure.name$())
+    {
+        return 1;
+    }
+    $endif$
+    $endif$
+    return 0;
 }
 
+>>
+
+key_test(ctx, struct) ::= <<
+// Checks that the instance handle is computed from the whole serialized key, also when the key is longer than its
+// maximum size, and that it does not depend on the keys computed before it.
+int test_key$struct.name$()
+{
+    using eprosima::fastrtps::rtps::InstanceHandle_t;
+    $if(struct.hasScope)$    using namespace $struct.scope$;$endif$
+
+    // Empty strings, non-empty strings, and unbounded strings and sequences longer than counted in the maximum size.
+    $struct.name$ default_sample;
+    $struct.name$ initialized_sample;
+    initialize$struct.name$(&initialized_sample);
+    $struct.name$ long_key_sample;
+    initialize$struct.name$(&long_key_sample);
+    $struct.members : { member | $long_key_member(member=member)$}; separator="\n"$
+
+    $struct.name$PubSubType pst;
+    // The default sample is checked last, so its key is computed after longer ones.
+    $struct.name$* samples[] = {&initialized_sample, &long_key_sample, &default_sample};
+    for ($struct.name$* sample : samples)
+    {
+        // Serialize the key into a buffer large enough for it: the key is part of the sample.
+        std::vector<unsigned char> buffer(2 * pst.getSerializedSizeProvider(sample)() + 64, 0);
+        eprosima::fastcdr::FastBuffer fastbuffer(reinterpret_cast<char*>(buffer.data()), buffer.size());
+        eprosima::fastcdr::Cdr ser(fastbuffer, eprosima::fastcdr::Cdr::BIG_ENDIANNESS);
+        sample->serializeKey(ser);
+        const size_t key_length = ser.getSerializedDataLength();
+
+        MD5 md5;
+        md5.init();
+        md5.update(buffer.data(), static_cast<unsigned int>(key_length));
+        md5.finalize();
+
+        const bool key_uses_md5 = $struct.name$::getKeyMaxCdrSerializedSize() > 16 || key_length > 16;
+        for (bool force_md5 : {false, true})
+        {
+            InstanceHandle_t expected_handle;
+            for (uint8_t i = 0; i < 16; ++i)
+            {
+                expected_handle.value[i] = force_md5 || key_uses_md5 ? md5.digest[i] : buffer[i];
+            }
+
+            InstanceHandle_t handle;
+            if (!pst.getKey(sample, &handle, force_md5) || !(expected_handle == handle))
+            {
+                printf("Topic $struct.name$ key hash: ERROR\n");
+                return 0;
+            }
+        }
+    }
+
+    printf("Topic $struct.name$ key hash: OK\n");
+    return 1;
+}
+>>
+
+/*
+ * Makes an unbounded string or sequence of the key longer than counted in the maximum key size.
+ */
+long_key_member(member) ::= <<
+$if(member.annotationKey)$
+$if(member.typecode.isStringType)$
+$if(!member.typecode.isBounded)$
+long_key_sample.$member.name$(std::string(300, 'A'));
+$endif$
+$elseif(member.typecode.isSequenceType)$
+$if(member.typecode.unbound)$
+long_key_sample.$member.name$().resize(4000);
+$endif$
+$endif$
+$endif$
 >>
 
 struct_type(ctx, parent, struct) ::= <<>>

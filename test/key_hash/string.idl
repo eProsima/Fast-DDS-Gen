@@ -1,0 +1,10 @@
+// Keyed type whose serialized key has alignment padding at positions that depend on the key value, and can be longer than
+// its maximum size, which counts an unbounded string as 255 characters and an unbounded sequence as 100 elements.
+struct KeyHashStruct
+{
+    @Key string key_string_1;
+    @Key unsigned short key_ushort;
+    @Key string<32> key_string_2;
+    @Key sequence<long> key_sequence;
+    long var_long;
+};
