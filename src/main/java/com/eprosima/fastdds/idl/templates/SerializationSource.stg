@@ -1022,6 +1022,12 @@ for(size_t $loopvar$ = 0; $loopvar$ < topic_a->$name$$p$size(); ++$loopvar$)
 {
     $array_comparision(ctx=ctx, typecode=typecode, name=indexName(name=name, loopvar=loopvar, p=p), originName=originName, dimensions=rest(dimensions), p=".", loopvar=ctx.nextLoopVarName)$
 }
+$elseif(typecode.contentTypeCode.isType_13)$
+// A long double can have padding bytes with indeterminate values, so it can't be compared with memcmp.
+for(size_t $loopvar$ = 0; $loopvar$ < topic_a->$name$$p$size(); ++$loopvar$)
+{
+    if (topic_a->$name$$p$at($loopvar$) != topic_b->$name$$p$at($loopvar$)) return 0;
+}
 $elseif(typecode.contentTypeCode.primitive)$
 if (memcmp(&topic_a->$name$$p$at(0), &topic_b->$name$$p$at(0), topic_a->$name$$p$size() * sizeof($typecode.contentTypeCode.cppTypename$)) != 0) return 0;
 $elseif(typecode.contentTypeCode.isType_d)$
